@@ -1,0 +1,35 @@
+.DS_Store
+.coverage
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.egg-info/
+*.py[cod]
+build/
+dist/
+htmlcov/
+tmp/
+work/
+results/
+data/private/
+*.avi
+*.mp4
+*.mov
+*.tif
+*.tiff
+*.jpg
+*.jpeg
+*.png
+!tests/fixtures/**
+!docs/media/**
+
+# Output of examples/quickstart.py
+quickstart-output/
+
+# LaTeX build files (paper/poster)
+*.aux
+*.log
+*.out
+*.xdv
