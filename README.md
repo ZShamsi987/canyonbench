@@ -19,4 +19,11 @@ uv sync --frozen --extra dev
 uv run pytest
 ```
 
+## Command line
+
+```bash
+uv run canyonbench --help
+uv run canyonbench flight-log WORLD10.txt flight.csv
+```
+
 Status: early development.

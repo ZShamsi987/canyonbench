@@ -1,0 +1,371 @@
+"""The ``canyonbench`` command-line interface.
+
+Top-level commands run the real-flight tier in pipeline order: recover the
+flight log, inventory and synchronize the video clips, extract and name frames,
+join them to telemetry, sample, register, assemble and validate the annotated
+release, then run and score model probes. The ``trace`` subcommands build,
+run, score, and report CanyonBench-Trace. Each command is a thin wrapper over
+library functions, so every step is also available from Python.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import shlex
+import shutil
+from pathlib import Path
+from typing import Annotated, Literal
+
+import pandas as pd
+import typer
+from canyonbench.pipeline.clips import inventory_clips
+from canyonbench.pipeline.extract import extract_clips
+from canyonbench.pipeline.flight_log import audit_flight_segments, recover_operational_flight
+from canyonbench.pipeline.join import build_frames_table, discover_frames
+from canyonbench.pipeline.naming import materialize_frame_names, plan_frame_names
+from canyonbench.pipeline.sampling import (
+    add_perceptual_hashes,
+    assign_geographic_splits,
+    assign_segments,
+    sample_frames,
+)
+from canyonbench.pipeline.sync import compute_anchor, load_anchor, save_anchor
+from canyonbench.version import __version__
+
+app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
+
+
+def _version_callback(value: bool) -> bool:
+    """Print the version and exit when ``--version`` is given."""
+    if value:
+        typer.echo(__version__)
+        raise typer.Exit()
+    return value
+
+
+@app.callback()
+def main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="Show the package version.",
+            callback=_version_callback,
+            is_eager=True,
+        ),
+    ] = False,
+) -> None:
+    """Prepare, register, validate, run, and score CanyonBench.
+
+    The commands from flight-log to score form the real-flight pipeline, in
+    order. CanyonBench-Trace commands are under "canyonbench trace".
+    """
+
+    del version
+
+
+@app.command()
+def doctor() -> None:
+    """Report which optional tools and Python extras are installed."""
+
+    checks = {
+        "ffmpeg": shutil.which("ffmpeg") is not None,
+        "ffprobe": shutil.which("ffprobe") is not None,
+        "opencv": importlib.util.find_spec("cv2") is not None,
+        "rasterio": importlib.util.find_spec("rasterio") is not None,
+        "statsmodels": importlib.util.find_spec("statsmodels") is not None,
+    }
+    for name, available in checks.items():
+        typer.echo(f"{name:12} {'ok' if available else 'missing (optional until used)'}")
+
+
+@app.command("flight-log")
+def flight_log(
+    source: Path,
+    output: Path,
+    audit_output: Annotated[
+        Path | None,
+        typer.Option("--audit-output", help="Optional CSV summary of every reset session."),
+    ] = None,
+) -> None:
+    """Recover the operational flight from a raw flight log.
+
+    SOURCE is the raw telemetry log, which may hold several power-cycle
+    sessions. The longest session that passes through Launching, Floating, and
+    Terminating in order is kept, rows without valid GPS are dropped, and the
+    columns are renamed to canonical names. The result is written to the
+    OUTPUT CSV.
+    """
+
+    frame = recover_operational_flight(source)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    if audit_output is not None:
+        audit = audit_flight_segments(source)
+        audit_output.parent.mkdir(parents=True, exist_ok=True)
+        audit.to_csv(audit_output, index=False)
+        typer.echo(f"Wrote {len(audit)} reset-session audit rows to {audit_output}")
+    typer.echo(f"Wrote {len(frame)} valid operational rows to {output}")
+
+
+@app.command()
+def clips(
+    directory: Path,
+    output: Path,
+    order_by: Annotated[
+        Literal["auto", "filename", "relative_time"],
+        typer.Option(
+            "--order-by",
+            help="Clip order: auto, filename, or relative_time.",
+        ),
+    ] = "auto",
+    timeline_by: Annotated[
+        Literal["contiguous", "relative_mtime_end"],
+        typer.Option(
+            "--timeline-by",
+            help="Video clock: concatenate clips or use relative mtime as each clip end.",
+        ),
+    ] = "contiguous",
+    evict_source_cache: Annotated[
+        bool,
+        typer.Option(
+            "--evict-source-cache",
+            help="On macOS, return probed cloud files to placeholder state in batches.",
+        ),
+    ] = False,
+    workers: Annotated[
+        int,
+        typer.Option(min=1, max=8, help="Concurrent ffprobe workers."),
+    ] = 1,
+    exclude_undecodable: Annotated[
+        bool,
+        typer.Option(
+            "--exclude-undecodable",
+            help="Audit and exclude clips with no decodable video instead of failing.",
+        ),
+    ] = False,
+    excluded_output: Annotated[
+        Path | None,
+        typer.Option(
+            "--excluded-output",
+            help="Optional CSV audit of clips excluded as undecodable.",
+        ),
+    ] = None,
+) -> None:
+    """Inventory camera clips and place them on one video clock.
+
+    Every .avi, .mp4, and .mov file in DIRECTORY is probed with ffprobe. Clips
+    are ordered by --order-by (auto uses embedded creation times when every
+    clip has one, else file modification times) and assigned start and end
+    times on a continuous video clock. One row per usable clip is written to
+    the OUTPUT CSV.
+    """
+
+    frame = inventory_clips(
+        directory,
+        order_by=order_by,
+        timeline_by=timeline_by,
+        evict_source_cache=evict_source_cache,
+        workers=workers,
+        exclude_undecodable=exclude_undecodable,
+    )
+    excluded = pd.DataFrame(frame.attrs.get("excluded_clips", []))
+    if excluded_output is not None:
+        excluded_output.parent.mkdir(parents=True, exist_ok=True)
+        excluded.to_csv(excluded_output, index=False)
+        typer.echo(f"Wrote {len(excluded)} excluded-clip audit rows to {excluded_output}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    typer.echo(f"Wrote {len(frame)} usable clip records to {output}")
+
+
+@app.command()
+def sync(
+    clips_csv: Path,
+    output: Path,
+    anchor_clip: Annotated[str, typer.Option("--anchor-clip")],
+    anchor_offset_s: Annotated[float, typer.Option("--anchor-offset-s")],
+    flight_elapsed_s: Annotated[int, typer.Option("--flight-elapsed-s")],
+    event: Annotated[str, typer.Option()] = "verified_visual_anchor",
+) -> None:
+    """Anchor the video clock to the flight clock at one event.
+
+    CLIPS_CSV is the output of "canyonbench clips". --anchor-clip names the
+    clip that shows the event, --anchor-offset-s gives its time within that
+    clip in seconds, and --flight-elapsed-s gives the flight-log second at
+    which it happened. The resulting offset is written to the OUTPUT JSON.
+    """
+
+    anchor = compute_anchor(
+        pd.read_csv(clips_csv), anchor_clip, anchor_offset_s, flight_elapsed_s, event
+    )
+    save_anchor(output, anchor)
+    typer.echo(f"Flight offset: {anchor.flight_offset_s:.3f} s")
+
+
+@app.command()
+def extract(
+    clips_csv: Path,
+    sync_json: Path,
+    output_dir: Path,
+    execute: Annotated[
+        bool, typer.Option("--execute", help="Run ffmpeg; default prints a plan.")
+    ] = False,
+    resume: Annotated[
+        bool,
+        typer.Option("--resume", help="Skip clips with a verified completion marker."),
+    ] = False,
+    evict_source_cache: Annotated[
+        bool,
+        typer.Option(
+            "--evict-source-cache",
+            help="On macOS, release cloud source cache after each completed batch.",
+        ),
+    ] = False,
+    source_checksum_manifest: Annotated[
+        Path | None,
+        typer.Option(
+            "--source-checksum-manifest",
+            help="Optional JSON manifest of source clip SHA-256 values.",
+        ),
+    ] = None,
+) -> None:
+    """Extract one frame per flight second, or print the plan.
+
+    CLIPS_CSV and SYNC_JSON are the outputs of "canyonbench clips" and
+    "canyonbench sync". Frames are written to OUTPUT_DIR with the left third of
+    each frame cropped away. Without --execute, the ffmpeg commands are printed
+    and nothing is run.
+    """
+
+    commands = extract_clips(
+        pd.read_csv(clips_csv),
+        load_anchor(sync_json),
+        output_dir,
+        execute=execute,
+        resume=resume,
+        evict_source_cache=evict_source_cache,
+        checksum_manifest=source_checksum_manifest,
+    )
+    if execute:
+        typer.echo(f"Extraction complete for {len(commands)} clip records")
+    else:
+        for command in commands:
+            typer.echo(shlex.join(command))
+
+
+@app.command("name-frames")
+def name_frames(
+    clips_csv: Path,
+    sync_json: Path,
+    extracted_dir: Path,
+    output_dir: Path,
+    mode: Annotated[
+        Literal["copy", "hardlink", "move"],
+        typer.Option(help="Materialize named frames by copy, hardlink, or move."),
+    ] = "copy",
+) -> None:
+    """Name extracted frames by flight second (img_SSSSSS.jpg).
+
+    Frames in EXTRACTED_DIR are mapped to flight seconds with CLIPS_CSV and
+    SYNC_JSON and placed in OUTPUT_DIR, together with naming_manifest.csv.
+    Where clips overlap, the frame from the later clip is kept.
+    """
+
+    plan = plan_frame_names(extracted_dir, pd.read_csv(clips_csv), load_anchor(sync_json))
+    materialize_frame_names(plan, output_dir, mode=mode)
+    plan.to_csv(output_dir / "naming_manifest.csv", index=False)
+    typer.echo(f"Named {len(plan)} frames")
+
+
+@app.command("build-frames")
+def build_frames(
+    images_dir: Path,
+    flight_csv: Path,
+    output: Path,
+    drop_unmatched: Annotated[
+        bool,
+        typer.Option(
+            "--drop-unmatched",
+            help="Exclude image seconds without valid telemetry instead of failing.",
+        ),
+    ] = False,
+    unmatched_output: Annotated[
+        Path | None,
+        typer.Option(
+            "--unmatched-output",
+            help="Optional CSV audit of image seconds absent from telemetry.",
+        ),
+    ] = None,
+) -> None:
+    """Join frames to flight telemetry and measure image quality.
+
+    Each img_SSSSSS.jpg in IMAGES_DIR is matched to the FLIGHT_CSV row with the
+    same elapsed second. Frames outside the scored phases (Launching and
+    Floating) are dropped, and brightness, contrast, sharpness, saturation, and
+    clipping measures are added. The table is written to the OUTPUT CSV.
+    """
+
+    images = discover_frames(images_dir)
+    flight = pd.read_csv(flight_csv)
+    unmatched = images.loc[~images["elapsed_s"].isin(flight["elapsed_s"])].copy()
+    if unmatched_output is not None:
+        unmatched_output.parent.mkdir(parents=True, exist_ok=True)
+        unmatched.to_csv(unmatched_output, index=False)
+        typer.echo(f"Wrote {len(unmatched)} unmatched-frame audit rows to {unmatched_output}")
+    frame = build_frames_table(images, flight, drop_unmatched=drop_unmatched)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    typer.echo(f"Wrote {len(frame)} joined aerial frames")
+
+
+@app.command()
+def sample(
+    frames_csv: Path,
+    output: Path,
+    image_root: Annotated[Path | None, typer.Option()] = None,
+    min_interval_s: Annotated[int, typer.Option()] = 60,
+    distance_m: Annotated[float, typer.Option()] = 500,
+    phash_distance: Annotated[int, typer.Option()] = 8,
+    max_interval_s: Annotated[int | None, typer.Option()] = None,
+    segment_max_duration_s: Annotated[
+        int,
+        typer.Option(
+            min=60,
+            help="Maximum contiguous trajectory-segment duration in seconds.",
+        ),
+    ] = 600,
+) -> None:
+    """Thin frames, assign segments, and assign geographic splits.
+
+    FRAMES_CSV is the output of "canyonbench build-frames". Perceptual hashes
+    are computed when missing (images are found by their image_path column or
+    under --image-root). A frame is kept when at least --min-interval-s seconds
+    (30 to 120) have passed since the last kept frame and the balloon has moved
+    --distance-m metres or the perceptual hash has changed by more than
+    --phash-distance bits; --max-interval-s, when set, forces a periodic keep.
+    Kept frames are grouped into trajectory segments and assigned to splits by
+    5 km geographic block, then written to the OUTPUT CSV.
+    """
+
+    frame = pd.read_csv(frames_csv)
+    if "phash" not in frame:
+        frame = add_perceptual_hashes(frame, image_root)
+    raw_count = len(frame)
+    frame = sample_frames(
+        frame,
+        distance_m=distance_m,
+        phash_distance=phash_distance,
+        min_interval_s=min_interval_s,
+        max_interval_s=max_interval_s,
+    )
+    frame = assign_geographic_splits(assign_segments(frame, max_duration_s=segment_max_duration_s))
+    frame.attrs["raw_frame_count"] = raw_count
+    frame["sampling_raw_count"] = raw_count
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    typer.echo(f"Retained {len(frame)}/{raw_count} frames in {frame.segment_id.nunique()} segments")
+
+
+if __name__ == "__main__":
+    app()
