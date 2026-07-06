@@ -30,6 +30,8 @@ from canyonbench.pipeline.sampling import (
     sample_frames,
 )
 from canyonbench.pipeline.sync import compute_anchor, load_anchor, save_anchor
+from canyonbench.registration.batch import register_manifest
+from canyonbench.registration.reference import ReferenceChipRequest, fetch_reference_chip
 from canyonbench.version import __version__
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -365,6 +367,72 @@ def sample(
     output.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(output, index=False)
     typer.echo(f"Retained {len(frame)}/{raw_count} frames in {frame.segment_id.nunique()} segments")
+
+
+@app.command()
+def register(manifest_csv: Path, output_dir: Path, threshold_m: float) -> None:
+    """Fit frame-to-map homographies and check them on held-out points.
+
+    MANIFEST_CSV lists one frame per row with columns image and points_path,
+    and optionally a per-frame threshold_m. A registration is reliable when its
+    held-out RMSE, in metres, is at most the frame's threshold or, if none is
+    given, THRESHOLD_M. Writes residuals.csv, and a homography JSON for every
+    frame where a fit was found, to OUTPUT_DIR.
+    """
+
+    residuals = register_manifest(
+        pd.read_csv(manifest_csv), output_dir=output_dir, default_threshold_m=threshold_m
+    )
+    typer.echo(f"Reliable registrations: {int(residuals.reliable.sum())}/{len(residuals)}")
+
+
+@app.command("reference-chip")
+def reference_chip(
+    output: Path,
+    west: Annotated[float, typer.Option(help="Western WGS84 longitude.")],
+    south: Annotated[float, typer.Option(help="Southern WGS84 latitude.")],
+    east: Annotated[float, typer.Option(help="Eastern WGS84 longitude.")],
+    north: Annotated[float, typer.Option(help="Northern WGS84 latitude.")],
+    width_px: Annotated[
+        int,
+        typer.Option(min=1, max=4000, help="Output width; USGS limits exports to 4000."),
+    ] = 2000,
+    height_px: Annotated[
+        int,
+        typer.Option(min=1, max=4000, help="Output height; USGS limits exports to 4000."),
+    ] = 2000,
+    year: Annotated[int, typer.Option(help="NAIP acquisition year to lock.")] = 2023,
+    image_crs: Annotated[
+        int,
+        typer.Option(help="Metric output EPSG code; CanyonBench uses NAD83 / UTM zone 12N."),
+    ] = 26912,
+    force: Annotated[
+        bool,
+        typer.Option("--force", help="Replace an existing chip and provenance sidecar."),
+    ] = False,
+) -> None:
+    """Download one USGS NAIP reference GeoTIFF with provenance.
+
+    The chip covering the given WGS84 bounds is written to OUTPUT (.tif or
+    .tiff) with a checksum and request record in OUTPUT.reference.json. An
+    existing chip from an identical request is reused without a download.
+    """
+
+    request = ReferenceChipRequest(
+        west=west,
+        south=south,
+        east=east,
+        north=north,
+        width_px=width_px,
+        height_px=height_px,
+        year=year,
+        image_crs=image_crs,
+    )
+    metadata = fetch_reference_chip(request, output, force=force)
+    action = "Using cached" if metadata["cache_hit"] else "Downloaded"
+    typer.echo(f"{action} {output}")
+    typer.echo(f"SHA-256: {metadata['artifact']['sha256']}")
+    typer.echo(f"Provenance: {output.with_suffix(output.suffix + '.reference.json')}")
 
 
 if __name__ == "__main__":
