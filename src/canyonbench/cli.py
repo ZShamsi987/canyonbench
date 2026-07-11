@@ -18,6 +18,7 @@ from typing import Annotated, Literal
 
 import pandas as pd
 import typer
+from canyonbench.groundtruth.release import build_release as assemble_release
 from canyonbench.pipeline.clips import inventory_clips
 from canyonbench.pipeline.extract import extract_clips
 from canyonbench.pipeline.flight_log import audit_flight_segments, recover_operational_flight
@@ -32,6 +33,7 @@ from canyonbench.pipeline.sampling import (
 from canyonbench.pipeline.sync import compute_anchor, load_anchor, save_anchor
 from canyonbench.registration.batch import register_manifest
 from canyonbench.registration.reference import ReferenceChipRequest, fetch_reference_chip
+from canyonbench.validation import validate_release
 from canyonbench.version import __version__
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
@@ -433,6 +435,44 @@ def reference_chip(
     typer.echo(f"{action} {output}")
     typer.echo(f"SHA-256: {metadata['artifact']['sha256']}")
     typer.echo(f"Provenance: {output.with_suffix(output.suffix + '.reference.json')}")
+
+
+@app.command("build-release")
+def build_release(frames_csv: Path, data_repository: Path, output_dir: Path) -> None:
+    """Assemble the annotated frame release.
+
+    FRAMES_CSV is the output of "canyonbench sample". DATA_REPOSITORY must hold
+    adjudicated labels (labels/adjudicated/presence.jsonl and quality.jsonl,
+    plus grid.jsonl for reliably registered frames), one mask PNG per frame in
+    masks/adjudicated/, and registration/residuals.csv. Frames, masks,
+    frames.csv, labels.jsonl, and release_manifest.json are written to
+    OUTPUT_DIR.
+    """
+
+    release = assemble_release(pd.read_csv(frames_csv), data_repository, output_dir)
+    typer.echo(f"Built release with {len(release)} frames")
+
+
+@app.command("validate-release")
+def validate_release_command(
+    directory: Path,
+    metadata_only: Annotated[bool, typer.Option("--metadata-only")] = False,
+) -> None:
+    """Validate a frame release (schemas, files, masks, leakage).
+
+    Every issue found in the release at DIRECTORY is printed. The command exits
+    with status 1 if any error is found. --metadata-only skips the checks that
+    need frame and mask files on disk.
+    """
+
+    issues = validate_release(directory, require_files=not metadata_only)
+    for issue in issues:
+        suffix = f" [{issue.image}]" if issue.image else ""
+        typer.echo(f"{issue.severity.upper()} {issue.code}: {issue.message}{suffix}")
+    errors = [issue for issue in issues if issue.severity == "error"]
+    if errors:
+        raise typer.Exit(code=1)
+    typer.echo("Release validation passed")
 
 
 if __name__ == "__main__":
