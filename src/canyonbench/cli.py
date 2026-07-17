@@ -18,6 +18,8 @@ from typing import Annotated, Literal
 
 import pandas as pd
 import typer
+from canyonbench.eval.runner import load_run_config
+from canyonbench.eval.runner import run as run_benchmark
 from canyonbench.groundtruth.release import build_release as assemble_release
 from canyonbench.pipeline.clips import inventory_clips
 from canyonbench.pipeline.extract import extract_clips
@@ -473,6 +475,20 @@ def validate_release_command(
     if errors:
         raise typer.Exit(code=1)
     typer.echo("Release validation passed")
+
+
+@app.command("run")
+def run_command(config: Path) -> None:
+    """Run the structured probes against every configured model.
+
+    CONFIG is a run configuration YAML (see configs/run.example.yaml).
+    Predictions are appended to predictions.jsonl in the configured output
+    directory; requests already recorded there are skipped, so an interrupted
+    run resumes where it stopped.
+    """
+
+    path = run_benchmark(load_run_config(config))
+    typer.echo(f"Predictions: {path}")
 
 
 if __name__ == "__main__":
