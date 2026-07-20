@@ -11,6 +11,7 @@ library functions, so every step is also available from Python.
 from __future__ import annotations
 
 import importlib.util
+import json
 import shlex
 import shutil
 from pathlib import Path
@@ -18,9 +19,11 @@ from typing import Annotated, Literal
 
 import pandas as pd
 import typer
+from canyonbench.eval.metrics import load_and_score
 from canyonbench.eval.runner import load_run_config
 from canyonbench.eval.runner import run as run_benchmark
 from canyonbench.groundtruth.release import build_release as assemble_release
+from canyonbench.io import write_json
 from canyonbench.pipeline.clips import inventory_clips
 from canyonbench.pipeline.extract import extract_clips
 from canyonbench.pipeline.flight_log import audit_flight_segments, recover_operational_flight
@@ -489,6 +492,31 @@ def run_command(config: Path) -> None:
 
     path = run_benchmark(load_run_config(config))
     typer.echo(f"Predictions: {path}")
+
+
+@app.command()
+def score(
+    release_dir: Path,
+    predictions: Path,
+    output: Path,
+    bootstrap_iterations: Annotated[int, typer.Option(min=100)] = 2000,
+    seed: Annotated[int, typer.Option()] = 2026,
+) -> None:
+    """Score real-flight predictions with bootstrap intervals.
+
+    PREDICTIONS is the predictions.jsonl from "canyonbench run" and RELEASE_DIR
+    the release it was run on. Metrics are written to the OUTPUT JSON and
+    printed.
+    """
+
+    metrics = load_and_score(
+        str(release_dir / "frames.csv"),
+        str(predictions),
+        bootstrap_iterations=bootstrap_iterations,
+        seed=seed,
+    )
+    write_json(output, metrics)
+    typer.echo(json.dumps(metrics, indent=2))
 
 
 if __name__ == "__main__":
