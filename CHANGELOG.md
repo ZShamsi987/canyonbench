@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-07
+
+Registration, annotation tooling, and the evaluation harness.
+
+### Added
+
+- Frame-to-map registration (`canyonbench register`): projective homographies
+  with RANSAC, held-out control points, and reliability thresholds, with
+  overlays (`configs/registration.yaml`).
+- `canyonbench reference-chip`: bounded NAIP reference chips in a local cache.
+- Ground-truth tooling: annotation merging, agreement statistics, masks, weak
+  vegetation labels, and `build-release` and `validate-release` with fail-closed
+  invariants.
+- The evaluation harness: a versioned constrained-output probe battery
+  (`configs/probes.yaml`), OpenAI-compatible and fixture adapters, resumable
+  runs with request and cost caps (`canyonbench run`), and segment-bootstrap
+  confidence intervals (`canyonbench score`).
+
 ## [0.1.0] - 2026-06
 
 The flight-data pipeline and schemas.
