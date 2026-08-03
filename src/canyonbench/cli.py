@@ -42,6 +42,14 @@ from canyonbench.validation import validate_release
 from canyonbench.version import __version__
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False)
+trace_app = typer.Typer(
+    no_args_is_help=True,
+    pretty_exceptions_show_locals=False,
+    help="Build, run, score, and report the procedural CanyonBench-Trace benchmark.",
+)
+app.add_typer(trace_app, name="trace")
+# Trace commands import their modules inside the function body, so the
+# real-flight commands work without the trace extra (OpenCV, rasterio, shapely).
 
 
 def _version_callback(value: bool) -> bool:
@@ -517,6 +525,126 @@ def score(
     )
     write_json(output, metrics)
     typer.echo(json.dumps(metrics, indent=2))
+
+
+@trace_app.command("discover-sites")
+def trace_discover_sites(
+    config: Path,
+    output: Path,
+    cache_dir: Annotated[
+        Path,
+        typer.Option(help="Reusable cache for low-resolution discovery products."),
+    ] = Path("cache/site-discovery"),
+) -> None:
+    """Discover a quota-balanced pool of candidate site centers.
+
+    CONFIG is the source acquisition config (configs/trace_sources.yaml). The
+    candidate manifest is written to OUTPUT (YAML).
+    """
+
+    from canyonbench.trace.acquisition import discover_candidates, write_candidate_manifest
+    from canyonbench.trace.config import load_source_acquisition_config
+
+    policy = load_source_acquisition_config(config)
+    candidates = discover_candidates(policy, cache_dir.resolve())
+    write_candidate_manifest(output.resolve(), candidates)
+    typer.echo(f"Discovered {len(candidates)} candidate sites into {output.resolve()}")
+
+
+@trace_app.command("acquire-sources")
+def trace_acquire_sources(
+    config: Path,
+    candidates: Path,
+    source_root: Path,
+    output_manifest: Path,
+    report: Path,
+    flight_source: Annotated[
+        Path | None,
+        typer.Option(
+            help="Optional flight log whose checksum is frozen into every source manifest."
+        ),
+    ] = None,
+    start: Annotated[int, typer.Option(min=0)] = 0,
+    limit: Annotated[int | None, typer.Option(min=1)] = None,
+    fail_fast: Annotated[
+        bool,
+        typer.Option("--fail-fast", help="Stop at the first remote-source failure."),
+    ] = False,
+) -> None:
+    """Acquire aligned imagery, masks, detector layers, and terrain.
+
+    CONFIG is the source acquisition config and CANDIDATES the manifest from
+    "trace discover-sites". Site bundles are written under SOURCE_ROOT, every
+    valid site is listed in OUTPUT_MANIFEST, and per-candidate progress and
+    failures are recorded in the REPORT JSON. Sites already acquired are
+    skipped, so the command resumes. --start and --limit select a slice of the
+    candidate list for chunked runs.
+    """
+
+    from canyonbench.trace.acquisition import acquire_candidates
+    from canyonbench.trace.config import (
+        load_candidate_seeds,
+        load_source_acquisition_config,
+    )
+
+    policy = load_source_acquisition_config(config)
+    seeds = load_candidate_seeds(candidates)
+    completed = acquire_candidates(
+        seeds,
+        policy,
+        source_root.resolve(),
+        output_manifest.resolve(),
+        report.resolve(),
+        flight_source_path=flight_source.resolve() if flight_source is not None else None,
+        start=start,
+        limit=limit,
+        continue_on_error=not fail_fast,
+        progress=typer.echo,
+    )
+    typer.echo(f"Materialized {len(completed)} source sites in this invocation")
+    typer.echo(f"Prepared-site manifest: {output_manifest.resolve()}")
+    typer.echo(f"Acquisition report: {report.resolve()}")
+
+
+@trace_app.command("align-raster")
+def trace_align_raster(
+    source: Path,
+    reference: Path,
+    output: Path,
+    continuous: Annotated[
+        bool, typer.Option("--continuous", help="Use bilinear resampling for a DEM.")
+    ] = False,
+) -> None:
+    """Reproject a mask, detector score, or DEM onto an imagery pixel grid.
+
+    SOURCE is resampled onto the grid of REFERENCE and written to OUTPUT.
+    Nearest-neighbour resampling is used unless --continuous is given.
+    """
+
+    from canyonbench.trace.sources import align_raster_to_reference
+
+    align_raster_to_reference(source, reference, output, categorical=not continuous)
+    typer.echo(f"Aligned raster: {output}")
+
+
+@trace_app.command("rasterize-geojson")
+def trace_rasterize_geojson(
+    source: Path,
+    reference: Path,
+    output: Path,
+    all_touched: Annotated[bool, typer.Option("--all-touched")] = False,
+) -> None:
+    """Rasterize a GeoJSON feature layer onto an imagery pixel grid.
+
+    Features in SOURCE are burned into a binary mask on the grid of REFERENCE
+    and written to OUTPUT. --all-touched marks every pixel a feature touches.
+    """
+
+    from canyonbench.io import read_json
+    from canyonbench.trace.sources import rasterize_geojson
+
+    rasterize_geojson(read_json(source), reference, output, all_touched=all_touched)
+    typer.echo(f"Rasterized mask: {output}")
 
 
 if __name__ == "__main__":
