@@ -1,29 +1,27 @@
-# CanyonBench
+# CanyonBench-Trace
 
-Tools for turning high-altitude balloon video into a georeferenced, quality-controlled
-frame dataset for testing vision-language models on aerial imagery.
+A procedural benchmark for testing whether vision-language models answer from visual
+evidence in high-altitude aerial imagery. A virtual camera renders the same site at 3, 8,
+16 and 24 km above ground, in nadir and oblique geometry, and pushes the image and its
+independent map layers through one transform. Every target location is therefore exact,
+and a feature's apparent width follows from camera geometry, so the evidence for "is there
+a road here?" can be thinned, removed exactly, or replaced without hand annotation.
 
-The frames come from the downward camera of our NASA TechRise payload, flown on a
-high-altitude balloon over the Glen and Marble Canyon corridor in Arizona to about 24 km.
-This package recovers the operational flight segment from the payload log, orders the
-camera clips, aligns video time to the flight clock, extracts one frame per second, joins
-every frame to telemetry with objective quality measures, and draws geographically
-separated splits.
+The earlier real-flight tooling (frame extraction, registration, annotation) stays in the
+package. Frames from our balloon flight now calibrate the benchmark's photometric
+degradations instead of serving as labels.
+
+## Status
+
+Source acquisition, the gates, and the camera geometry are in place. Rendering, the
+interventions and the query protocol are in progress.
 
 ## Install
 
 Requires Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-uv sync --frozen --extra dev
+uv sync --frozen --extra trace --extra dev
 uv run pytest
-```
-
-## Command line
-
-```bash
 uv run canyonbench --help
-uv run canyonbench flight-log WORLD10.txt flight.csv
 ```
-
-Status: early development.

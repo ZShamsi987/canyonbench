@@ -606,6 +606,28 @@ def trace_acquire_sources(
     typer.echo(f"Acquisition report: {report.resolve()}")
 
 
+@trace_app.command("fidelity-report")
+def trace_fidelity_report(
+    dataset_dir: Path,
+    output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
+) -> None:
+    """Report the relief displacement that the renderer omits.
+
+    A point dh above the reference plane is imaged radially outward by
+    d = r * dh / H. The per-view values stored in the dataset at DATASET_DIR
+    are aggregated into a JSON report (default:
+    DATASET_DIR/relief_displacement.json), and a summary is printed.
+    """
+
+    from canyonbench.trace.fidelity import dataset_relief_report
+
+    destination = output or dataset_dir / "relief_displacement.json"
+    report = dataset_relief_report(dataset_dir, destination)
+    summary = {key: value for key, value in report.items() if key != "views"}
+    typer.echo(json.dumps(summary, indent=2))
+    typer.echo(f"Relief-displacement report: {destination}")
+
+
 @trace_app.command("align-raster")
 def trace_align_raster(
     source: Path,
