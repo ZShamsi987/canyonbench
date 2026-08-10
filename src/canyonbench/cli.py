@@ -606,6 +606,47 @@ def trace_acquire_sources(
     typer.echo(f"Acquisition report: {report.resolve()}")
 
 
+@trace_app.command("instrument-v1")
+def trace_instrument_v1(
+    image: Path,
+    output_dir: Path,
+    widths: Annotated[
+        str,
+        typer.Option(help="Comma-separated apparent widths in pixels."),
+    ] = "0.5,0.75,1,1.5,2,3,4,6",
+) -> None:
+    """Generate the V1 positive control: synthetic roads of known width.
+
+    A photometrically matched road is inserted into IMAGE, which should contain
+    no road, once per width in --widths. The images, their masks, and
+    manifest.json are written to OUTPUT_DIR.
+    """
+
+    from canyonbench.trace.instruments import build_synthetic_width_series
+
+    parsed = [float(value.strip()) for value in widths.split(",") if value.strip()]
+    rows = build_synthetic_width_series(image, output_dir, parsed)
+    write_json(output_dir / "manifest.json", rows)
+    typer.echo(f"V1 synthetic controls: {len(rows)} -> {output_dir}")
+
+
+@trace_app.command("instrument-v2")
+def trace_instrument_v2(dataset_dir: Path, output: Path) -> None:
+    """Run the V2 audit of how detectable the intervention edits are.
+
+    For each intervention operator (O1-O4), a group-cross-validated classifier
+    tries to tell untouched, target-edited, and distractor-edited views apart
+    in the dataset at DATASET_DIR. The report is written to the OUTPUT JSON and
+    printed.
+    """
+
+    from canyonbench.trace.instruments import dataset_edit_detectability_audit
+
+    report = dataset_edit_detectability_audit(dataset_dir)
+    write_json(output, report)
+    typer.echo(json.dumps(report, indent=2))
+
+
 @trace_app.command("fidelity-report")
 def trace_fidelity_report(
     dataset_dir: Path,
@@ -626,6 +667,27 @@ def trace_fidelity_report(
     summary = {key: value for key, value in report.items() if key != "views"}
     typer.echo(json.dumps(summary, indent=2))
     typer.echo(f"Relief-displacement report: {destination}")
+
+
+@trace_app.command("calibrate-quality")
+def trace_calibrate_quality(
+    frames_dir: Path,
+    output: Path,
+    pattern: Annotated[str, typer.Option(help="Recursive frame glob.")] = "*.jpg",
+) -> None:
+    """Measure degradation statistics from real balloon frames.
+
+    Every file under FRAMES_DIR (recursively) matching --pattern is measured,
+    and the quantiles used to sample realistic degradations are written to the
+    OUTPUT JSON.
+    """
+
+    from canyonbench.trace.degradation import calibrate_from_frames
+
+    paths = sorted(path for path in frames_dir.rglob(pattern) if path.is_file())
+    calibration = calibrate_from_frames(paths)
+    write_json(output, calibration.model_dump(mode="json"))
+    typer.echo(f"Calibrated {len(paths)} frames into {output}")
 
 
 @trace_app.command("align-raster")
