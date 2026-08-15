@@ -606,6 +606,40 @@ def trace_acquire_sources(
     typer.echo(f"Acquisition report: {report.resolve()}")
 
 
+@trace_app.command("build")
+def trace_build(
+    config: Path,
+    calibration: Annotated[
+        Path | None,
+        typer.Option(help="Override path to the frozen real-flight quality JSON."),
+    ] = None,
+    smoke: Annotated[
+        bool,
+        typer.Option(
+            "--smoke", help="Allow a sub-quota site manifest for local integration tests."
+        ),
+    ] = False,
+) -> None:
+    """Render the clean and degraded views and every intervention.
+
+    CONFIG is the project config (configs/trace.yaml). The dataset is written
+    to the output root named in the config.
+    """
+
+    from canyonbench.trace.config import load_project_config, load_sites
+    from canyonbench.trace.render import build_dataset
+
+    project = load_project_config(config)
+    sites = load_sites(project.dataset.site_manifest)
+    output = build_dataset(
+        project,
+        sites,
+        calibration_path=calibration,
+        enforce_quota=not smoke,
+    )
+    typer.echo(f"Procedural dataset: {output}")
+
+
 @trace_app.command("instrument-v1")
 def trace_instrument_v1(
     image: Path,
@@ -688,6 +722,38 @@ def trace_calibrate_quality(
     calibration = calibrate_from_frames(paths)
     write_json(output, calibration.model_dump(mode="json"))
     typer.echo(f"Calibrated {len(paths)} frames into {output}")
+
+
+@trace_app.command("validate")
+def trace_validate(
+    directory: Path,
+    config: Annotated[Path | None, typer.Option(help="Optional project config.")] = None,
+    skip_interventions: Annotated[bool, typer.Option("--skip-interventions")] = False,
+    output: Annotated[Path | None, typer.Option(help="Optional JSON report.")] = None,
+) -> None:
+    """Validate a rendered dataset and its interventions.
+
+    Checks the dataset at DIRECTORY, against the project --config when given.
+    --skip-interventions skips the intervention-coverage checks. Prints the
+    report and exits with status 1 if validation fails.
+    """
+
+    from canyonbench.trace.config import load_project_config
+    from canyonbench.trace.validation import validate_dataset, validation_report
+
+    project = load_project_config(config) if config else None
+    report = validation_report(
+        validate_dataset(
+            directory,
+            project=project,
+            require_interventions=not skip_interventions,
+        )
+    )
+    if output:
+        write_json(output, report)
+    typer.echo(json.dumps(report, indent=2))
+    if not report["passed"]:
+        raise typer.Exit(code=1)
 
 
 @trace_app.command("align-raster")
