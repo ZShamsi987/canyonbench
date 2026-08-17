@@ -23,7 +23,7 @@ from canyonbench.eval.metrics import load_and_score
 from canyonbench.eval.runner import load_run_config
 from canyonbench.eval.runner import run as run_benchmark
 from canyonbench.groundtruth.release import build_release as assemble_release
-from canyonbench.io import write_json
+from canyonbench.io import read_json, write_json
 from canyonbench.pipeline.clips import inventory_clips
 from canyonbench.pipeline.extract import extract_clips
 from canyonbench.pipeline.flight_log import audit_flight_segments, recover_operational_flight
@@ -753,6 +753,37 @@ def trace_validate(
         write_json(output, report)
     typer.echo(json.dumps(report, indent=2))
     if not report["passed"]:
+        raise typer.Exit(code=1)
+
+
+@trace_app.command("plan-run")
+def trace_plan_run(
+    config: Path,
+    output: Path | None = None,
+    price_pilot: Annotated[
+        Path | None,
+        typer.Option(help="Optional price_pilot.json; re-prices the plan from measured tokens."),
+    ] = None,
+) -> None:
+    """Count a run's paid calls and cost before starting it.
+
+    CONFIG is the trace run config. The plan is written to --output (default:
+    call_plan.json in the run output directory) and printed. Exits with status
+    1 if the nominal plan exceeds the configured request cap.
+    """
+
+    from canyonbench.trace.config import load_trace_run_config
+    from canyonbench.trace.planning import write_call_plan
+
+    loaded = load_trace_run_config(config)
+    destination = output or loaded.output_dir / "call_plan.json"
+    observed = None
+    if price_pilot is not None:
+        measured = read_json(price_pilot)
+        observed = measured.get("observed_tokens_per_call") or None
+    plan = write_call_plan(loaded, destination, observed_tokens=observed)
+    typer.echo(json.dumps(plan, indent=2))
+    if not plan["nominal_fits_request_cap"]:
         raise typer.Exit(code=1)
 
 
