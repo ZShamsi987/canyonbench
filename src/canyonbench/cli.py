@@ -640,6 +640,71 @@ def trace_build(
     typer.echo(f"Procedural dataset: {output}")
 
 
+@trace_app.command("select-sites")
+def trace_select_sites(
+    candidates: Path,
+    config: Path,
+    output: Path,
+    attempts: Annotated[int, typer.Option(min=1)] = 1000,
+) -> None:
+    """Gate candidates and select the independent 120-site cohort.
+
+    CANDIDATES is an acquired-site manifest and CONFIG the project config.
+    --attempts sets how many deterministic selection attempts are made. The
+    selected sites are written to OUTPUT (YAML) and every gate result to
+    OUTPUT with the suffix .gates.json.
+    """
+
+    from canyonbench.trace.config import load_project_config, load_sites
+    from canyonbench.trace.selection import select_sites, write_selection
+
+    project = load_project_config(config)
+    selected, gates = select_sites(
+        load_sites(candidates),
+        project.dataset,
+        attempts=attempts,
+    )
+    write_selection(output, selected, gates)
+    typer.echo(f"Selected {len(selected)} independent sites into {output}")
+    typer.echo(f"Candidate gate report: {output.with_suffix('.gates.json')}")
+
+
+@trace_app.command("merge-sites")
+def trace_merge_sites(
+    output: Path,
+    chunks: Annotated[list[Path], typer.Argument(help="Per-chunk acquisition manifests.")],
+) -> None:
+    """Combine chunked acquisition manifests into one manifest.
+
+    A site present in several CHUNKS must be identical in each. The merged
+    manifest is written to OUTPUT.
+    """
+
+    from canyonbench.trace.selection import merge_site_manifests
+
+    report = merge_site_manifests(output, chunks)
+    typer.echo(json.dumps(report, indent=2))
+
+
+@trace_app.command("gate-ablations")
+def trace_gate_ablations(config: Path, output: Path) -> None:
+    """Re-run the site gates under each preregistered ablation.
+
+    The ablations compare consensus with single-source masks, strict with
+    relaxed date alignment, a 2 px with a 3 px road-width gate, and gating with
+    and without the exclusion detector. CONFIG is the project config; the
+    report is written to the OUTPUT JSON.
+    """
+
+    from canyonbench.trace.ablations import write_gate_ablation_report
+    from canyonbench.trace.config import load_project_config, load_sites
+
+    project = load_project_config(config)
+    sites = load_sites(project.dataset.site_manifest)
+    write_gate_ablation_report(sites, project.dataset, output)
+    typer.echo(f"Gate ablations: {output}")
+
+
 @trace_app.command("instrument-v1")
 def trace_instrument_v1(
     image: Path,
