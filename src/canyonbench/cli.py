@@ -821,6 +821,55 @@ def trace_validate(
         raise typer.Exit(code=1)
 
 
+@trace_app.command("run")
+def trace_run(
+    config: Path,
+    only_model: Annotated[
+        list[str] | None,
+        typer.Option(help="Restrict this invocation to named roster models (repeatable)."),
+    ] = None,
+    shard: Annotated[
+        str | None,
+        typer.Option(
+            help=(
+                "Run one slice of the work as INDEX/COUNT, e.g. 0/4, so several "
+                "processes can share a model. Views are partitioned whole, so a "
+                "view's tiers stay together; results are keyed by content hash, "
+                "so shards never duplicate a paid call."
+            )
+        ),
+    ] = None,
+    dataset_dir: Annotated[
+        Path | None, typer.Option(help="Override the dataset root for this host.")
+    ] = None,
+    output_dir: Annotated[
+        Path | None, typer.Option(help="Override the run output directory for this host.")
+    ] = None,
+) -> None:
+    """Run the Tier A, B, and C model queries.
+
+    CONFIG is the trace run config (configs/trace_run.frozen.yaml). Results are
+    appended to the predictions log in the output directory, and requests
+    already recorded there are skipped, so the command resumes.
+    """
+
+    from canyonbench.trace.config import load_run_config_for_host
+    from canyonbench.trace.runner import run_trace
+
+    loaded = load_run_config_for_host(config, dataset_dir=dataset_dir, output_dir=output_dir)
+    parsed_shard: tuple[int, int] | None = None
+    if shard is not None:
+        try:
+            index_text, count_text = shard.split("/", 1)
+            parsed_shard = (int(index_text), int(count_text))
+        except ValueError as exc:
+            raise typer.BadParameter("--shard must look like 0/4") from exc
+        if not 0 <= parsed_shard[0] < parsed_shard[1]:
+            raise typer.BadParameter("--shard index must be less than its count")
+    path = run_trace(loaded, only_models=only_model, shard=parsed_shard)
+    typer.echo(f"Trace predictions: {path}")
+
+
 @trace_app.command("plan-run")
 def trace_plan_run(
     config: Path,
@@ -850,6 +899,23 @@ def trace_plan_run(
     typer.echo(json.dumps(plan, indent=2))
     if not plan["nominal_fits_request_cap"]:
         raise typer.Exit(code=1)
+
+
+@trace_app.command("reference-baselines")
+def trace_reference_baselines(dataset_dir: Path, output: Path) -> None:
+    """Write the V5 always, base-rate, and geographic-prior baselines.
+
+    Baselines are fitted on the development split of the dataset at
+    DATASET_DIR, and their predictions are written to the OUTPUT CSV.
+    """
+
+    from canyonbench.io import read_json
+    from canyonbench.trace.baselines import deterministic_baselines
+
+    frame = deterministic_baselines(read_json(dataset_dir / "index.json"))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    frame.to_csv(output, index=False)
+    typer.echo(f"Reference baseline rows: {len(frame)} -> {output}")
 
 
 @trace_app.command("align-raster")
