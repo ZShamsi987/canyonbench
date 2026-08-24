@@ -746,6 +746,105 @@ def trace_instrument_v2(dataset_dir: Path, output: Path) -> None:
     typer.echo(json.dumps(report, indent=2))
 
 
+@trace_app.command("compute-check")
+def trace_compute_check(
+    role: Annotated[
+        Literal["cpu", "gpu", "api"],
+        typer.Option(
+            help=(
+                "Host role: cpu (dataset construction), gpu (self-served models), "
+                "or api (models reached over OpenRouter)."
+            )
+        ),
+    ],
+    dataset_dir: Annotated[Path | None, typer.Option(help="Frozen dataset root to verify.")] = None,
+    storage_root: Annotated[
+        Path | None,
+        typer.Option(
+            help="Persistent filesystem root on a gpu host. Default: /lambda/canyonbench."
+        ),
+    ] = None,
+    output: Annotated[Path | None, typer.Option(help="Optional JSON report path.")] = None,
+) -> None:
+    """Check that this host is ready for its role.
+
+    Every role reports whether ffmpeg and gdalinfo are available; the api role
+    also requires OPENROUTER_API_KEY. The gpu role checks the persistent
+    filesystem, free space, CUDA devices, native bfloat16 support, and vLLM.
+    With --dataset-dir, the dataset index must exist. Prints one line per check
+    and exits with status 1 if a blocking check fails.
+    """
+
+    from canyonbench.compute import compute_check
+
+    required = ("OPENROUTER_API_KEY",) if role == "api" else ()
+    report = compute_check(
+        role=role,
+        storage_root=storage_root,
+        dataset_dir=dataset_dir,
+        required_env=required,
+    )
+    for check in report["checks"]:
+        mark = "ok  " if check["ok"] else ("FAIL" if check["blocking"] else "warn")
+        typer.echo(f"{mark} {check['name']:34} {check['detail']}")
+    if output:
+        write_json(output, report)
+    typer.echo("READY" if report["ready"] else f"BLOCKED: {report['blocking_failures']}")
+    if not report["ready"]:
+        raise typer.Exit(code=1)
+
+
+@trace_app.command("vllm-profile")
+def trace_vllm_profile(
+    vram_gb: Annotated[
+        float | None,
+        typer.Option(help="Override detected device memory, in GB."),
+    ] = None,
+    server_args: Annotated[
+        bool, typer.Option("--server-args", help="Emit api_server flags instead of JSON.")
+    ] = False,
+) -> None:
+    """Print the vLLM serving profile for this device.
+
+    The profile is chosen from the memory of the smallest visible CUDA device,
+    or from --vram-gb when given.
+    """
+
+    from canyonbench.compute import serving_profile
+
+    if vram_gb is None:
+        from canyonbench.compute import _device_report
+
+        devices = _device_report()["devices"]
+        if not devices:
+            typer.echo("No CUDA device detected; pass --vram-gb to compute a profile.", err=True)
+            raise typer.Exit(code=1)
+        vram_gb = min(float(device["vram_gb"]) for device in devices)
+    profile = serving_profile(vram_gb)
+    if server_args:
+        typer.echo(shlex.join(profile.as_server_args()))
+        return
+    typer.echo(json.dumps({"vram_gb": profile.vram_gb, **profile.as_vllm_kwargs()}, indent=2))
+
+
+@trace_app.command("merge-runs")
+def trace_merge_runs(
+    predictions: Annotated[list[Path], typer.Argument(help="Per-host predictions.jsonl files.")],
+    output: Annotated[Path, typer.Option(help="Merged predictions.jsonl path.")],
+) -> None:
+    """Merge per-host prediction logs into one file for scoring.
+
+    Typically one log comes from the gpu host and one from the api host.
+    Identical duplicate rows are dropped; the same request with different
+    answers is an error. Each host's run manifest is merged beside OUTPUT.
+    """
+
+    from canyonbench.trace.merge import merge_predictions
+
+    report = merge_predictions(predictions, output)
+    typer.echo(json.dumps(report, indent=2))
+
+
 @trace_app.command("fidelity-report")
 def trace_fidelity_report(
     dataset_dir: Path,

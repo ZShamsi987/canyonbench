@@ -1,0 +1,158 @@
+dataset_dir: ../../CanyonBench-data/generated
+output_dir: ../../CanyonBench-data/runs/openrouter
+prompt_file: trace_prompts.yaml
+tiers:
+- A
+- B
+- C
+analyses:
+- main
+models:
+- id: openai/gpt-5.6-sol
+  benchmark_role: proprietary
+  provider: OpenAI
+  adapter: &id001
+    kind: openai_compatible
+    base_url: https://openrouter.ai/api/v1
+    api_key_env: OPENROUTER_API_KEY
+    timeout_s: 180
+    max_retries: 0
+  image_max_side: 768
+  supports_json_schema: true
+  metered: true
+  input_per_million_usd: 2.0
+  output_per_million_usd: 10.0
+  max_tokens: 4096
+- id: anthropic/claude-opus-5
+  benchmark_role: proprietary
+  provider: Anthropic
+  adapter: *id001
+  image_max_side: 768
+  supports_json_schema: true
+  metered: true
+  input_per_million_usd: 5.0
+  output_per_million_usd: 25.0
+  max_tokens: 4096
+- id: google/gemini-3.1-pro-preview
+  benchmark_role: proprietary
+  provider: Google
+  adapter: *id001
+  image_max_side: 768
+  supports_json_schema: true
+  metered: true
+  input_per_million_usd: 2.0
+  output_per_million_usd: 12.0
+  max_tokens: 4096
+- id: qwen/qwen3.8-max
+  benchmark_role: proprietary
+  provider: Qwen via OpenRouter
+  adapter: *id001
+  image_max_side: 768
+  supports_json_schema: true
+  metered: true
+  input_per_million_usd: 2.0
+  output_per_million_usd: 6.0
+  max_tokens: 4096
+- id: qwen/qwen3-vl-8b-instruct
+  served_model_id: Qwen/Qwen3-VL-8B-Instruct
+  benchmark_role: open_weight
+  provider: Qwen (self-served, vLLM)
+  adapter:
+    kind: openai_compatible
+    base_url: http://127.0.0.1:8000/v1
+    api_key_env: VLLM_API_KEY
+    timeout_s: 180
+    max_retries: 0
+  image_max_side: 768
+  supports_json_schema: true
+  metered: false
+- id: qwen/qwen3-vl-32b-instruct
+  benchmark_role: open_weight
+  provider: Qwen via OpenRouter
+  adapter: *id001
+  image_max_side: 768
+  supports_json_schema: true
+  supports_pointing: true
+  metered: true
+  input_per_million_usd: 0.104
+  output_per_million_usd: 0.416
+  max_tokens: 4096
+- id: qwen/qwen3-vl-235b-a22b-instruct
+  benchmark_role: open_weight
+  provider: Qwen via OpenRouter
+  adapter: *id001
+  image_max_side: 768
+  supports_json_schema: true
+  metered: true
+  input_per_million_usd: 0.21
+  output_per_million_usd: 1.9
+  max_tokens: 4096
+- id: akshaydudhane/EarthDial_4B_RGB
+  served_model_id: akshaydudhane/EarthDial_4B_RGB
+  benchmark_role: remote_sensing
+  provider: EarthDial local service (Lambda)
+  adapter:
+    kind: openai_compatible
+    base_url: http://127.0.0.1:8001/v1
+    api_key_env: EARTHDIAL_API_KEY
+    timeout_s: 180
+    max_retries: 0
+  image_max_side: 768
+  supports_json_schema: true
+  supports_pointing: true
+  metered: false
+- id: canyonbench-independent-detector-v1
+  benchmark_role: detector
+  provider: Local exclusion-reference service (Lambda)
+  adapter:
+    kind: http_detector
+    base_url: http://127.0.0.1:8010
+    api_key_env: DETECTOR_API_KEY
+    timeout_s: 180
+    max_retries: 0
+  image_max_side: 768
+  supports_json_schema: true
+  metered: false
+budget:
+  max_requests: 60000
+  max_cost_usd: 250.0
+  input_per_million_usd: 0.0
+  output_per_million_usd: 0.0
+protocol:
+  grid_sizes:
+  - 4
+  - 6
+  - 8
+  cell_budgets:
+  - 3
+  - 6
+  - 10
+  screening_views: 960
+  causal_core_views: 160
+  prompt_cave_views: 60
+  robustness_views: 40
+  parse_retries: 3
+  seed: 2026
+  causal_operators:
+  - blur
+  - texture
+  - frequency
+  metered_causal_operators:
+  - blur
+  operator_agreement_views: 40
+  sensitivity_on_metered_models: false
+interventions:
+  operators:
+  - blur
+  - texture
+  - frequency
+  - inpaint
+  fractions:
+  - 0.25
+  - 0.5
+  - 0.75
+  - 1.0
+  feather_px: 5
+  random_candidates: 256
+  maximum_match_smd: 0.25
+  seed: 2026
