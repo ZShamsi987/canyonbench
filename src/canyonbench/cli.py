@@ -729,6 +729,39 @@ def trace_instrument_v1(
     typer.echo(f"V1 synthetic controls: {len(rows)} -> {output_dir}")
 
 
+@trace_app.command("instrument-v1-run")
+def trace_instrument_v1_run(
+    config: Path,
+    negative_image: Path,
+    output_dir: Path,
+    models: Annotated[
+        list[str] | None,
+        typer.Option("--model", help="Repeat to run a subset; default is the full roster."),
+    ] = None,
+) -> None:
+    """Run and score the V1 controls through the model roster.
+
+    CONFIG is the trace run config and NEGATIVE_IMAGE the road-free base image.
+    Predictions and metrics.json are written to OUTPUT_DIR; the scores are
+    also printed.
+    """
+
+    from canyonbench.trace.config import load_trace_run_config
+    from canyonbench.trace.positive_control import (
+        run_positive_control,
+        score_positive_control,
+    )
+
+    predictions = run_positive_control(
+        load_trace_run_config(config),
+        negative_image,
+        output_dir,
+        model_ids=models,
+    )
+    result = score_positive_control(predictions, output_dir / "metrics.json")
+    typer.echo(json.dumps(result, indent=2))
+
+
 @trace_app.command("instrument-v2")
 def trace_instrument_v2(dataset_dir: Path, output: Path) -> None:
     """Run the V2 audit of how detectable the intervention edits are.
@@ -998,6 +1031,74 @@ def trace_plan_run(
     typer.echo(json.dumps(plan, indent=2))
     if not plan["nominal_fits_request_cap"]:
         raise typer.Exit(code=1)
+
+
+@trace_app.command("cave-tune")
+def trace_cave_tune(
+    dataset_dir: Path,
+    predictions: Path,
+    output: Path,
+) -> None:
+    """Tune CAVE thresholds on the development split only.
+
+    The thresholds are written to the OUTPUT JSON and the tuning frontier to
+    OUTPUT with the suffix .frontier.json.
+    """
+
+    from canyonbench.trace.cave_pipeline import tune_from_run
+
+    thresholds = tune_from_run(dataset_dir, predictions, output)
+    typer.echo(json.dumps(thresholds.model_dump(mode="json"), indent=2))
+    typer.echo(f"Frontier: {output.with_name(f'{output.stem}.frontier.json')}")
+
+
+@trace_app.command("cave-apply")
+def trace_cave_apply(
+    dataset_dir: Path,
+    predictions: Path,
+    thresholds: Path,
+    output: Path,
+) -> None:
+    """Apply frozen CAVE thresholds to every split without re-tuning.
+
+    THRESHOLDS is the JSON from "trace cave-tune". Decisions are written to
+    OUTPUT (JSONL).
+    """
+
+    from canyonbench.io import read_json
+    from canyonbench.trace.cave_pipeline import apply_from_run
+    from canyonbench.trace.schemas import CaveThresholds
+
+    config = CaveThresholds.model_validate(read_json(thresholds))
+    decisions = apply_from_run(dataset_dir, predictions, config, output)
+    typer.echo(f"CAVE decisions: {len(decisions)} -> {output}")
+
+
+@trace_app.command("cave-ablations")
+def trace_cave_ablations(
+    dataset_dir: Path,
+    predictions: Path,
+    thresholds: Path,
+    output: Path,
+) -> None:
+    """Apply full CAVE and each single-component variant.
+
+    Variants are full, necessity-only, sufficiency-only, and nuisance-only,
+    all with the frozen THRESHOLDS. Records are written to OUTPUT (JSONL).
+    """
+
+    from canyonbench.io import read_json
+    from canyonbench.trace.cave_pipeline import component_ablations_from_run
+    from canyonbench.trace.schemas import CaveThresholds
+
+    config = CaveThresholds.model_validate(read_json(thresholds))
+    records = component_ablations_from_run(
+        dataset_dir,
+        predictions,
+        config,
+        output,
+    )
+    typer.echo(f"CAVE component-ablation records: {len(records)} -> {output}")
 
 
 @trace_app.command("reference-baselines")
