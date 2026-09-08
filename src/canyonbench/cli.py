@@ -1033,6 +1033,82 @@ def trace_plan_run(
         raise typer.Exit(code=1)
 
 
+@trace_app.command("price-pilot")
+def trace_price_pilot(
+    config: Path,
+    calls: Annotated[int, typer.Option(min=1, help="Real calls per model.")] = 50,
+    include_unmetered: Annotated[
+        bool, typer.Option("--include-unmetered", help="Also smoke-test free endpoints.")
+    ] = False,
+    output_dir: Annotated[
+        Path | None, typer.Option(help="Optional pilot output directory.")
+    ] = None,
+    dataset_dir: Annotated[
+        Path | None, typer.Option(help="Override the dataset root for this host.")
+    ] = None,
+) -> None:
+    """Measure per-call tokens and cost, then re-project the run.
+
+    A small sample of real calls is made for each metered model, under a cap
+    of 5 percent of the run's cost cap. Prints the report and exits with status
+    1 if the re-projected run would exceed the cost cap.
+    """
+
+    from canyonbench.trace.config import load_run_config_for_host
+    from canyonbench.trace.pilot import run_price_pilot
+
+    loaded = load_run_config_for_host(config, dataset_dir=dataset_dir)
+    report = run_price_pilot(
+        loaded,
+        calls_per_model=calls,
+        include_unmetered=include_unmetered,
+        output_dir=output_dir,
+    )
+    typer.echo(json.dumps(report, indent=2))
+    if not report["authorized"]:
+        raise typer.Exit(code=1)
+
+
+@trace_app.command("score")
+def trace_score(
+    dataset_dir: Path,
+    predictions: Path,
+    output: Path,
+    bootstrap_iterations: Annotated[int, typer.Option(min=0)] = 2000,
+    seed: int = 2026,
+    cave_decisions: Annotated[
+        Path | None, typer.Option(help="Optional frozen CAVE decision JSONL.")
+    ] = None,
+    cave_ablations: Annotated[
+        Path | None, typer.Option(help="Optional frozen CAVE component-ablation JSONL.")
+    ] = None,
+    cave_frontier: Annotated[
+        Path | None,
+        typer.Option(help="Optional development-only CAVE frontier JSON."),
+    ] = None,
+) -> None:
+    """Compute performance, localization, causal, and uncertainty metrics.
+
+    PREDICTIONS is the (merged) predictions log for the dataset at DATASET_DIR.
+    Metrics are written to the OUTPUT JSON and per-prediction rows to OUTPUT
+    with the suffix .rows.csv. The optional CAVE inputs add the CAVE results.
+    """
+
+    from canyonbench.trace.metrics import score_trace
+
+    result = score_trace(
+        dataset_dir,
+        predictions,
+        output,
+        bootstrap_iterations=bootstrap_iterations,
+        seed=seed,
+        cave_decisions=cave_decisions,
+        cave_ablations=cave_ablations,
+        cave_frontier_path=cave_frontier,
+    )
+    typer.echo(json.dumps(result, indent=2))
+
+
 @trace_app.command("cave-tune")
 def trace_cave_tune(
     dataset_dir: Path,
