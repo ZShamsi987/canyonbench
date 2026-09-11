@@ -953,6 +953,58 @@ def trace_validate(
         raise typer.Exit(code=1)
 
 
+@trace_app.command("audit-sample")
+def trace_audit_sample(
+    dataset_dir: Path,
+    output: Path,
+    auditor_1: Annotated[str, typer.Option()] = "auditor_1",
+    auditor_2: Annotated[str, typer.Option()] = "auditor_2",
+    fraction: Annotated[float, typer.Option(min=0.05, max=0.1)] = 0.1,
+) -> None:
+    """Create the two-auditor audit sheet for a stratified sample.
+
+    --fraction (0.05 to 0.1) of the clean views in DATASET_DIR are sampled
+    across strata, and each is listed once per auditor in the OUTPUT CSV. The
+    audit records objective checks; it is not semantic annotation.
+    """
+
+    from canyonbench.trace.audit import create_audit_sample
+
+    path = create_audit_sample(
+        dataset_dir,
+        output,
+        fraction=fraction,
+        auditors=(auditor_1, auditor_2),
+    )
+    typer.echo(f"Audit sheet: {path}")
+
+
+@trace_app.command("audit-summary")
+def trace_audit_summary(
+    source: Path,
+    output: Path,
+    dataset_dir: Annotated[
+        Path | None,
+        typer.Option(help="Frozen dataset root; adds the human extinction-band validation."),
+    ] = None,
+) -> None:
+    """Summarize a completed audit: agreement and failure votes.
+
+    SOURCE is the filled-in audit CSV. With --dataset-dir, the audit is also
+    checked against the extinction band. The summary is written to the
+    OUTPUT JSON and printed.
+    """
+
+    from canyonbench.trace.audit import extinction_band_validation, load_audit, summarize_audit
+
+    records = load_audit(source)
+    summary = summarize_audit(records)
+    if dataset_dir is not None:
+        summary["extinction_band_validation"] = extinction_band_validation(records, dataset_dir)
+    write_json(output, summary)
+    typer.echo(json.dumps(summary, indent=2))
+
+
 @trace_app.command("run")
 def trace_run(
     config: Path,
@@ -1192,6 +1244,44 @@ def trace_reference_baselines(dataset_dir: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     frame.to_csv(output, index=False)
     typer.echo(f"Reference baseline rows: {len(frame)} -> {output}")
+
+
+@trace_app.command("extinction-figure")
+def trace_extinction_figure(dataset_dir: Path, output_dir: Path) -> None:
+    """Plot ground sample distance and feature extinction by altitude.
+
+    Writes the figure and the extinction ladder (CSV and LaTeX) for the dataset
+    at DATASET_DIR to OUTPUT_DIR.
+    """
+
+    from canyonbench.trace.reporting import build_extinction_figure
+
+    outputs = build_extinction_figure(dataset_dir, output_dir)
+    typer.echo(f"Extinction artifacts: {len(outputs)} -> {output_dir}")
+
+
+@trace_app.command("report")
+def trace_report(
+    metrics: Path,
+    rows: Path,
+    output_dir: Path,
+    dataset_dir: Annotated[
+        Path | None,
+        typer.Option(help="Frozen dataset root; adds the GSD/extinction instrument figure."),
+    ] = None,
+) -> None:
+    """Write summary tables and diagnostic figures for a scored run.
+
+    METRICS is the JSON from "trace score" and ROWS the .rows.csv written
+    beside it. Outputs go to OUTPUT_DIR.
+    """
+
+    from canyonbench.trace.reporting import build_extinction_figure, build_report
+
+    outputs = build_report(metrics, rows, output_dir)
+    if dataset_dir is not None:
+        outputs.extend(build_extinction_figure(dataset_dir, output_dir))
+    typer.echo(f"Report artifacts: {len(outputs)} -> {output_dir}")
 
 
 @trace_app.command("align-raster")
