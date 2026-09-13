@@ -1284,6 +1284,37 @@ def trace_report(
     typer.echo(f"Report artifacts: {len(outputs)} -> {output_dir}")
 
 
+@trace_app.command("release")
+def trace_release(dataset_dir: Path, output_dir: Path) -> None:
+    """Build the public release and the hash-only test escrow.
+
+    Development and validation bundles from DATASET_DIR are copied into the
+    public release under OUTPUT_DIR; test views are recorded only by hash.
+    """
+
+    from canyonbench.trace.release import build_release
+
+    public, escrow = build_release(dataset_dir, output_dir)
+    typer.echo(f"Public release: {public}")
+    typer.echo(f"Private test escrow manifest: {escrow}")
+
+
+@trace_app.command("release-validate")
+def trace_release_validate(public_dir: Path, escrow_dir: Path) -> None:
+    """Re-hash and validate a built public release and its escrow.
+
+    The file inventory of PUBLIC_DIR must match the files on disk exactly, every
+    path must stay inside the release, and every file must match its recorded
+    SHA-256 and size. The escrow manifest in ESCROW_DIR is schema-checked.
+    Prints file, view, site, and escrow counts.
+    """
+
+    from canyonbench.trace.release import validate_built_release
+
+    result = validate_built_release(public_dir, escrow_dir)
+    typer.echo(json.dumps(result, indent=2))
+
+
 @trace_app.command("align-raster")
 def trace_align_raster(
     source: Path,
