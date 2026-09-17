@@ -19,6 +19,7 @@ from typing import Annotated, Literal
 
 import pandas as pd
 import typer
+
 from canyonbench.eval.metrics import load_and_score
 from canyonbench.eval.runner import load_run_config
 from canyonbench.eval.runner import run as run_benchmark
