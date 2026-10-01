@@ -4,6 +4,46 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-09
+
+Main-run tooling, statistics, and release.
+
+### Added
+
+- `trace score`: positive rate and balanced accuracy on committed answers,
+  abstention and format-failure rates, cell precision, recall, F1, IoU,
+  mask-weighted IoU and area-penalized F1, the causal scores OCRS, SEN, SES,
+  EFS, and OSG, prompt-prior gap, acuity, selective risk, and V3 and V6.
+- Statistics: hierarchical bootstrap over groups and sites, paired site
+  comparisons, Benjamini-Hochberg correction of the primary endpoints, and the
+  registered Bayesian mixed logistic model.
+- CAVE: `trace cave-tune` on the development split only, `trace cave-apply`,
+  and `trace cave-ablations`; `trace reference-baselines` for V5.
+- `trace report` and `trace extinction-figure` for tables and figures, and
+  `trace fidelity-report` for relief displacement.
+- Viewpoint equivariance of cited cells under the known view-to-view
+  homography.
+- `trace release` and `trace release-validate`: public development and
+  validation bundles, hash-only escrow for the test split, and a refusal to
+  publish any source not marked redistributable. `scripts/release.sh` wraps
+  validation, release, and the Python distribution check.
+- `trace run --shard INDEX/COUNT`, and `scripts/cluster/run_openrouter_parallel.py`,
+  which runs metered models in parallel under a partitioned cost cap.
+- `trace validate` reports the effective number of independent sites at the
+  separation threshold.
+
+### Changed
+
+- Every inference model uses a 4096-token output budget.
+- Tier C and the degraded robustness set are halved (60 and 40 views), and
+  metered models take the blur operator in Tier B plus a 40-view
+  operator-agreement subset, to fit the measured cost cap.
+
+### Fixed
+
+- Self-served models no longer fall back to a 512-token budget that truncated
+  responses.
+
 ## [0.3.0] - 2026-08
 
 The CanyonBench-Trace generator, gates, interventions, and runner.
