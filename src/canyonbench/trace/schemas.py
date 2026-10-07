@@ -522,6 +522,13 @@ class FeatureDerived(StrictModel):
     largest_component_px: Annotated[int, Field(ge=0)]
     minimum_width_px: Annotated[float, Field(ge=0)]
     median_width_px: Annotated[float, Field(ge=0)]
+    # median_width_px is measured from the rasterized view mask and therefore
+    # cannot fall below 2.0 px for any non-empty mask: a binary raster has no
+    # sub-pixel representation. apparent_width_px projects the feature's true
+    # ground width through this view's GSD instead, so it is the only estimator
+    # that can express the sub-pixel regime the extinction band is defined over.
+    apparent_width_px: Annotated[float | None, Field(default=None, ge=0)] = None
+    true_width_m: Annotated[float | None, Field(default=None, ge=0)] = None
     # Closest approach to a frame border (diagnostic) and deepest reach away from
     # every border (the resolvability criterion).
     boundary_distance_px: Annotated[float, Field(ge=0)]

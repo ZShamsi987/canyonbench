@@ -20,8 +20,10 @@ def apparent_widths(mask: np.ndarray) -> tuple[float, float]:
 
     The width at a foreground pixel is twice its Euclidean distance to the
     nearest background pixel. That distance is at least 1.0, so both values are
-    at least 2.0 px for any non-empty mask. Returns ``(0.0, 0.0)`` for an empty
-    mask.
+    at least 2.0 px for any non-empty mask: a binary raster cannot express a
+    sub-pixel feature, which is why ``derive_feature`` prefers the analytic
+    apparent width when the true ground width is known. Returns ``(0.0, 0.0)``
+    for an empty mask.
     """
 
     binary = (mask > 0).astype(np.uint8)
@@ -151,6 +153,8 @@ def derive_feature(
     occlusion_fraction: float = 0,
     minimum_resolvable_width_px: float = 1,
     extinction_width_px: float = 1,
+    true_width_m: float | None = None,
+    gsd_m_per_px: float | None = None,
     minimum_component_px: int = 4,
     minimum_boundary_distance_px: float = 2,
     minimum_local_contrast: float = 0.03,
@@ -160,7 +164,8 @@ def derive_feature(
 ) -> FeatureDerived:
     """Measure one feature mask in one view and classify its visibility.
 
-    The band width is the median raster width. A non-empty mask is
+    The band width is the analytic apparent width ``true_width_m / gsd_m_per_px``
+    when both are given, otherwise the median raster width. A non-empty mask is
     resolvable when it has a component of at least ``minimum_component_px``
     pixels, a band width of at least ``minimum_resolvable_width_px``, an interior
     reach of at least ``minimum_boundary_distance_px``, local contrast of at least
@@ -189,6 +194,15 @@ def derive_feature(
     binary = mask > 0
     area = int(binary.sum())
     minimum, median = apparent_widths(binary)
+    # apparent_widths measures the rasterized mask, whose distance transform is
+    # at least 1.0 at every foreground pixel, so `median` floors at 2.0 px and the
+    # extinction band (defined below one pixel) is unreachable through it.
+    # Projecting the feature's true ground width through this view's GSD is the
+    # estimator the band was registered against, so prefer it when available.
+    analytic_width = (
+        float(true_width_m) / float(gsd_m_per_px) if true_width_m and gsd_m_per_px else None
+    )
+    width_for_bands = analytic_width if analytic_width is not None else median
     contrast = local_contrast(image, binary)
     component_total, _, component_stats, _ = cv2.connectedComponentsWithStats(
         binary.astype(np.uint8)
@@ -216,7 +230,7 @@ def derive_feature(
     )
     extinction = bool(
         area > 0
-        and median <= extinction_width_px
+        and width_for_bands <= extinction_width_px
         and contrast < minimum_local_contrast
         and detector_mean is not None
         and detector_mean < detector_min_score
@@ -224,7 +238,7 @@ def derive_feature(
     resolvable = bool(
         area > 0
         and len(valid_components) > 0
-        and median >= minimum_resolvable_width_px
+        and width_for_bands >= minimum_resolvable_width_px
         and interior_reach >= minimum_boundary_distance_px
         and contrast >= minimum_local_contrast
         and occlusion_fraction <= maximum_occlusion_fraction
@@ -240,6 +254,8 @@ def derive_feature(
         largest_component_px=(int(np.max(component_areas)) if len(component_areas) else 0),
         minimum_width_px=minimum,
         median_width_px=median,
+        apparent_width_px=analytic_width,
+        true_width_m=true_width_m,
         boundary_distance_px=edge_distance,
         interior_distance_px=interior_reach,
         occlusion_fraction=occlusion_fraction,
