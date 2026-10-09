@@ -155,7 +155,11 @@ def fit_mixed_effects(frame: pd.DataFrame, *, outcome: str) -> dict[str, Any]:
 
     Returns:
         The formula, fixed-effect names, and posterior means and standard
-        deviations of the fixed effects and variance components.
+        deviations of the fixed effects and variance components. When a
+        categorical level's outcome never varies, ``perfectly_separated_levels``
+        names it. When the fit never left its all-zero starting point,
+        ``status`` is ``"did_not_converge"`` and ``non_finite_columns`` lists
+        numeric columns holding NaN or infinity.
 
     Raises:
         ValueError: If no registered fixed-effect column varies.
@@ -193,13 +197,48 @@ def fit_mixed_effects(frame: pd.DataFrame, *, outcome: str) -> dict[str, Any]:
         "feature": "0 + C(target_class)",
     }
     model = sm.BinomialBayesMixedGLM.from_formula(formula, variance, frame)
-    result = model.fit_vb()
-    return {
+    # The fixed-effect columns span three orders of magnitude (apparent width in
+    # pixels against an area fraction in [0, 1]), which stalls the variational
+    # optimizer at its zero starting point. scale_fe standardizes the design and
+    # back-transforms the result, so the registered model, priors, and variance
+    # components are unchanged; only the optimizer's conditioning improves.
+    result = model.fit_vb(scale_fe=True)
+    fixed_mean = np.asarray(result.fe_mean, dtype=float)
+    variance_mean = np.asarray(result.vcp_mean, dtype=float)
+    payload = {
         "formula": formula,
         "fixed_effect_names": model.exog_names,
-        "fixed_effect_mean": result.fe_mean.tolist(),
+        "fixed_effect_mean": fixed_mean.tolist(),
         "fixed_effect_sd": result.fe_sd.tolist(),
-        "variance_component_mean": result.vcp_mean.tolist(),
+        "variance_component_mean": variance_mean.tolist(),
         "variance_component_sd": result.vcp_sd.tolist(),
         "n_observations": len(frame),
     }
+    # A categorical level whose outcome never varies has no identified coefficient:
+    # the likelihood pushes it to infinity. Name such levels so the estimate is
+    # read as unidentified rather than enormous.
+    separated: list[str] = []
+    outcome_values = frame[outcome]
+    for column in fixed:
+        if frame[column].dtype != object and not str(frame[column].dtype).startswith("category"):
+            continue
+        rates = outcome_values.groupby(frame[column], observed=True).mean()
+        separated += [f"{column}={level}" for level, rate in rates.items() if rate in (0.0, 1.0)]
+    if separated:
+        payload["perfectly_separated_levels"] = sorted(separated)
+    # fit_vb starts every mean at zero, so an all-zero return means the optimizer
+    # never moved, not that there is no effect. Reporting it as a fit would put
+    # the prior into the results table as if it were a measurement.
+    if np.allclose(fixed_mean, 0.0) and np.allclose(variance_mean, 0.0):
+        degenerate = sorted(
+            column
+            for column in frame.columns
+            if frame[column].dtype.kind in "fc" and not np.isfinite(frame[column]).all()
+        )
+        payload["status"] = "did_not_converge"
+        payload["note"] = (
+            "fit_vb returned its zero starting point; treat as no estimate rather "
+            "than as a null result"
+        )
+        payload["non_finite_columns"] = degenerate
+    return payload
