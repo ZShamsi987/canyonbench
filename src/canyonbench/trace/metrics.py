@@ -430,14 +430,16 @@ def extinction_positive_rate(frame: pd.DataFrame) -> float:
     return float(extinction["predicted_positive"].mean()) if len(extinction) else np.nan
 
 
-def acuity_threshold(frame: pd.DataFrame) -> dict[str, float | int]:
+def acuity_threshold(frame: pd.DataFrame) -> dict[str, float | int | bool | list[float]]:
     """Fit ``P(yes) = logistic(a + b * log(width))`` and report the P = 0.5 width.
 
     The fit is maximum likelihood over committed answers with a positive
     ``apparent_width_px``.
 
     Returns:
-        ``threshold_width_px`` (``exp(-a / b)``), ``slope`` (``b``), and ``n``. With
+        ``threshold_width_px`` (``exp(-a / b)``), ``threshold_extrapolated``
+        (True when the threshold lies outside the observed widths or is not
+        finite), ``observed_width_px_range``, ``slope`` (``b``), and ``n``. With
         fewer than 10 rows or only one answer value, only a NaN threshold, a NaN
         slope, and ``n`` are returned.
     """
@@ -460,8 +462,18 @@ def acuity_threshold(frame: pd.DataFrame) -> dict[str, float | int]:
     result = minimize(loss, np.array([0.0, 1.0]), method="BFGS")
     intercept, slope = result.x
     threshold = np.exp(-intercept / slope) if abs(slope) > 1e-9 else np.nan
+    # The P=0.5 crossing is only a measurement when it falls inside the widths we
+    # actually observed. A model that answers yes for most views crosses below the
+    # smallest feature we rendered, and one that rarely answers yes crosses far
+    # above the largest; both are extrapolations off the end of the data and must
+    # not be read as an acuity limit.
+    widths = source["apparent_width_px"].to_numpy(float)
+    low, high = float(np.min(widths)), float(np.max(widths))
+    extrapolated = not (low <= threshold <= high) if np.isfinite(threshold) else True
     return {
         "threshold_width_px": float(threshold),
+        "threshold_extrapolated": bool(extrapolated),
+        "observed_width_px_range": [low, high],
         "slope": float(slope),
         "n": len(source),
     }
