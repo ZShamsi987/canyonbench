@@ -138,7 +138,10 @@ class OpenAICompatibleAdapter(Adapter):
                 }
             )
         payload: dict[str, Any] = {
-            "model": model.id,
+            # A self-served model answers to the name vLLM was started with, which
+            # is the upstream checkpoint id, not our roster id. Sending the roster
+            # id makes the server reject every call with a 404.
+            "model": model.served_model_id or model.id,
             "messages": [
                 {"role": "system", "content": system},
                 {
@@ -261,7 +264,7 @@ class HttpDetectorAdapter(Adapter):
         if image_path is None:
             raise DataValidationError("http_detector cannot execute a no-image query")
         payload = {
-            "model": model.id,
+            "model": model.served_model_id or model.id,
             "prompt": prompt,
             "image_base64": encode_image(image_path, model.image_max_side),
             "response_schema": json_schema,
