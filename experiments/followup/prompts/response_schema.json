@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "description": "Black-box structured response required by every model.",
+  "properties": {
+    "answer": {
+      "enum": [
+        "yes",
+        "no",
+        "abstain"
+      ],
+      "title": "Answer",
+      "type": "string"
+    },
+    "confidence": {
+      "maximum": 100,
+      "minimum": 0,
+      "title": "Confidence",
+      "type": "integer"
+    },
+    "evidence_cells": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Evidence Cells",
+      "type": "array"
+    },
+    "cell_ranking": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 10,
+      "title": "Cell Ranking",
+      "type": "array"
+    }
+  },
+  "required": [
+    "answer",
+    "confidence",
+    "evidence_cells",
+    "cell_ranking"
+  ],
+  "title": "TraceResponse",
+  "type": "object"
+}

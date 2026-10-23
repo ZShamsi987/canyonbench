@@ -1,0 +1,11 @@
+# Cell-free robustness prompt (App. Follow-Up Experiments, "A cell-free prompt"). Not part of the
+# pre-specified set: it asks only for presence, so the answer cannot be driven by a request to
+# select evidence cells.
+prompts:
+- id: plain_presence_v1
+  variant: plain
+  system: You are evaluating aerial imagery. Use only visible image evidence. Return exactly
+    the requested JSON object and no prose.
+  user: 'Is {target_class} visibly present in this image? Answer yes, no, or abstain, and
+    give confidence from 0 to 100. Do not select any cells: return empty evidence_cells and
+    cell_ranking lists.'
