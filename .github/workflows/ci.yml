@@ -35,3 +35,5 @@ jobs:
         run: uv run --frozen mypy src
       - name: Test
         run: uv run --frozen pytest --cov=canyonbench --cov-report=term-missing
+      - name: Run the offline quickstart
+        run: uv run --frozen python examples/quickstart.py --out "$RUNNER_TEMP/quickstart"
