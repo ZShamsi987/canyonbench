@@ -1,0 +1,43 @@
+cff-version: 1.2.0
+message: "If you use CanyonBench-Trace, please cite the paper."
+title: "CanyonBench-Trace"
+abstract: >-
+  A procedurally rendered benchmark that tests whether aerial vision-language models
+  answer from visual evidence. A virtual camera renders each view and its map layers
+  through one shared transform, so apparent width follows in closed form from camera
+  geometry and the evidence can be thinned, removed exactly, or replaced.
+type: software
+authors:
+  - family-names: "Shamsi"
+    given-names: "Zafir"
+version: 1.0.0
+license: MIT
+repository-code: "https://github.com/ZShamsi987/canyonbench"
+keywords:
+  - benchmark
+  - vision-language models
+  - remote sensing
+  - spatial grounding
+  - hallucination
+preferred-citation:
+  type: conference-paper
+  title: "CanyonBench-Trace: Testing Spatial Grounding in Aerial Vision-Language Models under Controlled Camera Geometry"
+  authors:
+    - family-names: "Shamsi"
+      given-names: "Zafir"
+    - family-names: "Vignesh"
+      given-names: "Atharva"
+    - family-names: "Mittal"
+      given-names: "Kunsh"
+    - family-names: "Asefa"
+      given-names: "Samuel"
+    - family-names: "Gentela"
+      given-names: "Pranav"
+    - family-names: "Kongara"
+      given-names: "Prabhav"
+    - family-names: "Yogeswaran"
+      given-names: "Pranav"
+    - family-names: "Saravana kumar"
+      given-names: "Krish"
+  collection-title: "AAAI-27 Workshop on GSR-VLM"
+  year: 2027

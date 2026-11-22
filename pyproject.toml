@@ -70,6 +70,7 @@ Homepage = "https://github.com/ZShamsi987/canyonbench"
 Repository = "https://github.com/ZShamsi987/canyonbench"
 Issues = "https://github.com/ZShamsi987/canyonbench/issues"
 Data = "https://github.com/ZShamsi987/canyonbench-data"
+Paper = "https://github.com/ZShamsi987/canyonbench/blob/main/paper/CanyonBench-Trace_AAAI27-GSR-VLM.pdf"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/canyonbench"]
