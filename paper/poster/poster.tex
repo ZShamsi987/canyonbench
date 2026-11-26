@@ -1,0 +1,240 @@
+% !TeX program = xelatex
+% =============================================================================
+%  CanyonBench-Trace: conference poster, AAAI-27 GSR-VLM Workshop
+%  48 in x 36 in, landscape.
+%
+%  Build:   xelatex poster.tex, twice (the page-anchored layout needs the
+%           second pass), or ./build.sh. TeX Live 2026 with fontspec, tikz,
+%           qrcode, xcolor and the TeX Gyre fonts.
+%           Use XeLaTeX, not LuaLaTeX: LuaTeX 1.24 wrote a damaged image
+%           stream when copying the matplotlib PDFs (qpdf flags the file).
+%  Figures: figures/*.pdf are drawn at print size by scripts/*.py (build.sh
+%           regenerates them from the data release). They are placed
+%           unscaled, so the sizes set in the scripts are the printed sizes
+%           (smallest figure text 24 pt).
+%
+%  Layout:  title band (title, authors, QR codes to code and data), one
+%           takeaway sentence, then three 14.67 in columns read left to right:
+%             left   = why altitude matters, how the benchmark works, what
+%                      we ask the models;
+%             centre = findings 1 and 2, then checking claims with geometry;
+%             right  = finding 3, what the answers rest on, what to do,
+%                      limitations, acknowledgements.
+%           Every section is a title, one lead sentence, a figure with a
+%           caption, and at most three short sentences.
+%  Type:    TeX Gyre Heros (a Helvetica clone, matching the figures).
+%           Body 30 pt; captions and acknowledgements 28 pt; section titles
+%           48 pt; takeaway 54 pt; title 90 pt.
+%  Colour:  Okabe-Ito as in the paper: vermillion = VLMs, blue = U-Net,
+%           greys = neutral, used for data marks. The title band and section
+%           titles use one accent, a deep teal that is neither data colour.
+%  Every number is quoted from the camera-ready paper.
+% =============================================================================
+\documentclass{article}
+\usepackage[paperwidth=48in,paperheight=36in,margin=0in]{geometry}
+\usepackage{fontspec}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{qrcode}
+\pagestyle{empty}
+\frenchspacing
+
+% ---- fonts -----------------------------------------------------------------
+\setmainfont{texgyreheros}[
+  Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+
+% ---- colours ---------------------------------------------------------------
+\definecolor{ink}{HTML}{262626}         % text
+\definecolor{muted}{HTML}{5C5C5C}       % captions
+\definecolor{vlm}{HTML}{D55E00}         % Okabe-Ito vermillion: VLMs
+\definecolor{accent}{HTML}{115E59}      % title band and section titles (deep teal)
+\definecolor{bandtext}{HTML}{CFE3E1}    % secondary text on the title band
+
+% ---- page geometry (inches, measured from the top-left corner) -------------
+\newlength\colw  \setlength\colw{14.6667in}   % (48 - 2 x 1 margin - 2 x 1 gutter) / 3
+\newlength\colh  \setlength\colh{28.45in}      % column height
+\def\margin{1.0}  \def\colstep{15.6667}       % column pitch: width + 1 in gutter
+\def\bandh{4.8}                              % title band height
+\def\takey{5.88}                              % baseline of the takeaway sentence
+\def\coltop{6.7}                              % columns: 6.7 to 35.15 (0.85 in bottom margin)
+
+% ---- type sizes --------------------------------------------------------------
+\newcommand\bodysize{\fontsize{30}{38}\selectfont}
+\newcommand\captionsize{\fontsize{28}{34}\selectfont}
+\newcommand\headsize{\fontsize{48}{55}\selectfont\bfseries}
+
+% ---- text helpers ------------------------------------------------------------
+\newcommand\yes{“yes”}
+\newcommand\keynum[1]{\textcolor{vlm}{\textbf{#1}}}   % the one key number of a finding
+
+% Section title: a teal rule across the column, then the title in teal.
+\newcommand\sect[1]{%
+  \par\noindent{\color{accent}\rule{\colw}{5pt}}\par
+  \vspace{0.16in}%
+  {\headsize\color{accent}\raggedright #1\par}%
+  \vspace{0.26in}}
+
+% A figure at its natural (print) size, with a caption directly under it.
+\newcommand\fig[2]{%
+  \par\vspace{0.26in}\noindent\includegraphics{#1}\par
+  \vspace{0.10in}{\captionsize\color{muted}#2\par}%
+  \vspace{0.26in}}
+
+% Gap between the sections of a column; it stretches so the columns end level.
+\newcommand\sectiongap{\par\vskip 0.62in plus 1fil\relax}
+
+% =============================================================================
+%  Column contents
+% =============================================================================
+
+% ---- left column: the problem and the method ---------------------------------
+\newcommand\colA{%
+  \sect{Why altitude matters}
+  Ground sample distance grows linearly with altitude, so a road five pixels
+  wide at 3\,km is \textbf{under one pixel wide at 24\,km}.
+  \fig{figures/fig_ladder.pdf}{One site at four altitudes. Top: renders with
+    the mapped road in yellow. Bottom: the same stretch of road, one square per
+    pixel, with the estimated edges dashed.}
+  Below one pixel the road is unresolved, but it can still be detected. A
+  matched filter that pools its contrast along the road finds it in 26 of 40
+  views at 24\,km.
+  \sectiongap
+  \sect{How the benchmark works}
+  A virtual camera renders each view and its map masks through one shared
+  transform, so the road can be removed exactly where the map puts it.
+  \fig{figures/fig_removal.pdf}{A 24\,km view before and after removal, with the
+    six VLMs' committed answers. Crops are centred on the road; the
+    matched-filter |\textit{z}| drops from 15.6 to 0.5.}
+  \sectiongap
+  \sect{What we ask}
+  Each query returns yes, no or abstain, a confidence, and up to six cited cells
+  on a 6\,×\,6 grid. The main set has 1,200 views of 120 sites at 3, 8, 16 and
+  24\,km. We sent 36,545 queries to nine systems and 10,296 more to six VLMs,
+  with a U-Net trained on resolved roads as an in-domain reference.
+}
+
+% ---- centre column: findings 1 and 2, and the geometric check ----------------
+\newcommand\colB{%
+  \sect{The answer survives removal of the road}
+  After verified removal of the mapped road, the six VLMs keep
+  \keynum{72–100\%} of their \yes{} answers.
+  \fig{figures/fig_finding1.pdf}{Left: \yes{} kept on the 128 views where the
+    filter verifies removal. Centre: \yes{} on the 41 images both auditors judge
+    road-free. Right: cited cells on the road at 24\,km.}
+  Two blinded auditors found no road, track or path in those 41 images, yet the
+  VLMs answer “road present” on 50–79\% of parsed answers. What does move is
+  where they point. At 24\,km, the proprietary models' cited cells on the road
+  fall from 74–91\% to 45–52\%.
+  \sectiongap
+  \sect{Answers barely change as the\\road falls below a pixel}
+  Every VLM says \yes{} on every committed road view in every band, while the
+  held-out U-Net falls from 85\% to 26\%.
+  \fig{figures/fig_finding2.pdf}{Left: the 160 unedited road views of 16 sites,
+    by band. Right: one scene per site coarsened, four proprietary VLMs pooled.
+    Whiskers: 95\% intervals over sites.}
+  When the same scenes are coarsened to 68\,m per pixel, the proprietary models'
+  \yes{} answers on water fall from 72\% to 39\%. On roads they fall only to
+  86\%, although the filter then detects just 2 of the 16 roads.
+  \sectiongap
+  \sect{Checking claims with geometry}
+  Checked against a road map, the proprietary models' cited cells flag 5–19\%
+  of their \yes{} answers before removal and 32–59\% after. Confidence detects
+  removal only below 24\,km.
+}
+
+% ---- right column: finding 3, mechanism, advice --------------------------------
+\newcommand\colC{%
+  \sect{Pointing separates the models}
+  Balanced-accuracy intervals overlap, but only the proprietary models localise
+  the road better than always citing the four centre cells.
+  \fig{figures/fig_finding3.pdf}{Road apF1 at 8–24\,km. †\,Qwen3-VL cells shifted
+    back by one cell, the offset they fit.}
+  \sectiongap
+  \sect{What the answers rest on}
+  On road-free images, local features carry the answers, and the models read
+  road-like landforms as roads.
+  \fig{figures/fig_restson.pdf}{Audited road-free scenes. Orange: cells the four
+    proprietary VLMs cite with a \yes{}; thicker means more models.}
+  On 35 audited images, blurring the cited cells cuts the proprietary models'
+  \yes{} answers from 79\% to 49\%. Blurring as many uncited cells gives 88\%.
+  \sectiongap
+  \sect{What to do about it}
+  Control resolvability through camera geometry and compare localisation with a
+  centre-cell baseline. Where a road map exists, check the cited cells of a
+  \yes{} answer against it. Do not count on the model to abstain.
+  \sectiongap
+  \sect{Limitations}
+  We test one class on a coarse 6\,×\,6 grid. Removal and the audit rest on 160
+  road views of 16 sites, 13 of them in drylands, and all imagery is US NAIP.
+  \sectiongap
+  {\captionsize\color{muted}\raggedright
+  \textbf{Acknowledgements.} As students at South Brunswick High School, we
+  were one of the 60 winning teams of NASA's TechRise Student Challenge, and
+  NASA's support paid for the compute and model access used in this work. We thank our NASA mentors Claire
+  Bengtson and Ani Williams, our advisor Ms.\ Shumaila Chishti, the South
+  Brunswick Aerospace Club and Mrs.\ Saba Irfan Shamsi. Opinions are the
+  authors' own and do not necessarily reflect the views of NASA.\par}
+}
+
+% ---- title block, built outside TikZ (a text-width node lost its word spaces under LuaLaTeX)
+\newsavebox\titlebox
+\sbox\titlebox{\parbox[c]{37.4in}{\color{white}\raggedright
+  {\fontsize{90}{100}\selectfont\bfseries
+   CanyonBench-Trace: Testing Spatial Grounding in Aerial\\
+   Vision–Language Models under Controlled Camera Geometry\par}
+  \vspace{0.30in}
+  {\fontsize{40}{48}\selectfont Zafir Shamsi, Atharva Vignesh, Kunsh Mittal,
+   Samuel Asefa, Pranav Gentela, Prabhav Kongara, Pranav Yogeswaran,
+   Krish Saravana kumar\par}
+  \vspace{0.10in}
+  {\fontsize{32}{40}\selectfont\color{bandtext}South Brunswick High School and
+   SBHS Aerospace Club, Monmouth Junction, New Jersey, USA\hspace{1.2em}
+   \textbf{AAAI-27 GSR-VLM Workshop}\par}}}
+
+% ---- columns: built twice, at natural height (logged, for balancing) and
+%      stretched to \colh (the section gaps absorb the difference)
+\newsavebox\boxA \newsavebox\boxB \newsavebox\boxC
+\newcommand\colsetup{\hsize=\colw \linewidth=\colw \columnwidth=\colw
+  \parindent=0pt \bodysize\color{ink}\raggedright}
+\newcommand\buildcol[2]{%
+  \setbox0=\vbox{\colsetup #2}%
+  \typeout{POSTER natural height \string#1: \the\dimexpr\ht0+\dp0\relax\space of \the\colh}%
+  \sbox#1{\vbox to \colh{\colsetup #2}}}
+
+\begin{document}
+\buildcol\boxA\colA
+\buildcol\boxB\colB
+\buildcol\boxC\colC
+
+\noindent\begin{tikzpicture}[remember picture, overlay]
+\begin{scope}[shift={(current page.north west)}, x=1in, y=-1in]
+  \fill[white] (0,0) rectangle (48,36);                 % opaque page
+  % ---- title band ---------------------------------------------------------
+  \fill[accent] (0,0) rectangle (48,\bandh);
+  \node[anchor=west, inner sep=0pt] at (\margin,\bandh/2) {\usebox\titlebox};
+  % ---- QR codes to the code and data repositories, URL printed under each --
+  \foreach \i/\lab/\repo in {0/Code/canyonbench, 1/Data/canyonbench-data} {
+    \begin{scope}[shift={(41.3+\i*3.95, 0.32)}]
+      \node[anchor=north, text=white, inner sep=0pt,
+            font=\fontsize{30}{34}\selectfont\bfseries] at (0,0) {\lab};
+      % white square with a quiet zone of at least four modules (1.8 in / 29 modules each)
+      \node[anchor=north, fill=white, rounded corners=8pt, inner sep=0.27in]
+        (q) at (0,0.50) {\qrcode[height=1.8in, level=M]{https://github.com/ZShamsi987/\repo}};
+      \node[anchor=north, text=white, align=center, inner sep=0pt,
+            font=\fontsize{28}{32}\selectfont] at ([yshift=-0.12in]q.south)
+        {https://github.com/\\ZShamsi987/\\\repo};
+    \end{scope}
+  }
+  % ---- takeaway: one sentence, set as a lede across the page ----------------
+  \node[anchor=base west, text=ink, inner sep=0pt, font=\fontsize{54}{60}\selectfont]
+    at (\margin,\takey) {Vision–language models still say a road is present after
+    we remove it, and on many images that have no road at all.};
+  % ---- columns ----------------------------------------------------------------
+  \node[anchor=north west, inner sep=0pt] at (\margin,\coltop)            {\usebox\boxA};
+  \node[anchor=north west, inner sep=0pt] at (\margin+\colstep,\coltop)   {\usebox\boxB};
+  \node[anchor=north west, inner sep=0pt] at (\margin+2*\colstep,\coltop) {\usebox\boxC};
+\end{scope}
+\end{tikzpicture}
+\end{document}
