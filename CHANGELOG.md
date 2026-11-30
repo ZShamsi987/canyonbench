@@ -4,6 +4,51 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - 2026-11
+
+Follow-up experiments, the blinded image audit, and the workshop paper.
+
+### Added
+
+- Follow-up experiments in `experiments/`: verified removal of the mapped road
+  (unfeathered inpainting with texture restoration and an off-road control
+  edit), a cell-free prompt, a blur test on road-free images, fixed-footprint
+  coarsening with and without a Gaussian optical blur, and road sites from new
+  humid and forested biomes.
+- A location-informed matched filter that verifies removal and tests whether a
+  sub-pixel road is still detectable.
+- An in-domain U-Net road reference trained on resolved road views from a
+  site-disjoint half of the data.
+- Per-model cell-offset fitting on 3 km answers, and checks of a positive
+  answer against geometry the system already knows: cited cells against a road
+  map, and apparent width from camera metadata, each compared with confidence.
+- A blinded two-auditor audit of 128 follow-up images, with image selection,
+  auditor workbooks, and scoring.
+- The AAAI-27 GSR-VLM workshop paper.
+- A documentation set for outside readers in `docs/`: architecture, benchmark,
+  evaluation, data sources, reproduction, audit protocol, corrections log,
+  field-negative feasibility, and releasing.
+
+### Changed
+
+- The non-language detector is reported as an out-of-domain, conservative
+  positive reference rather than an upper bound.
+
+### Fixed
+
+- Apparent width is measured on the source mask and projected through each
+  view's GSD. The rendered-mask estimator floors at 2 px, which had made the
+  extinction band unsatisfiable; `tests/test_apparent_width_estimator.py` pins
+  the floor.
+- The mixed-effects fit standardizes its design (`scale_fe=True`); before, it
+  returned its zero prior as an estimate. Non-converged fits and perfectly
+  separated factor levels are now reported as such.
+- Acuity fits report `threshold_extrapolated` and the observed width range.
+- Self-hosted endpoints receive the name the model was served under, not the
+  roster ID, which they rejected.
+- The matched filter's reference ring moved from 2-6 px to 5-10 px, outside the
+  band that removal edits.
+
 ## [0.4.0] - 2026-09
 
 Main-run tooling, statistics, and release.
